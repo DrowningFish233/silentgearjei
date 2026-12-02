@@ -1,5 +1,9 @@
 pluginManagement {
     repositories {
+        maven {
+            // ForgeCDN mirror of maven.neoforged.net (the origin is unreachable on this network)
+            url = 'https://neoforged.forgecdn.net/releases/'
+        }
         gradlePluginPortal()
     }
 }

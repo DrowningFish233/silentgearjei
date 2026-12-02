@@ -44,6 +44,25 @@ version = mod_version
 group = mod_group_id
 
 repositories {
+    // maven.neoforged.net is unreachable from this network, so swap the two repositories that
+    // ModDevGradle registers for it for their ForgeCDN mirrors (see https://neoforged.forgecdn.net/).
+    def neoforgedMavenRepos = findAll { it instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository && it.url?.host == 'maven.neoforged.net' }
+    neoforgedMavenRepos.each { remove(it) }
+
+    def forgeCdnReleases = maven {
+        name = "ForgeCDN Releases"
+        url = "https://neoforged.forgecdn.net/releases/"
+    }
+    def forgeCdnMojangMeta = maven {
+        name = "ForgeCDN Mojang Meta"
+        url = "https://neoforged.forgecdn.net/mojang-meta/"
+    }
+    // Keep the mirrors first, like ModDevGradle does with the original repositories.
+    remove(forgeCdnReleases)
+    add(0, forgeCdnReleases)
+    remove(forgeCdnMojangMeta)
+    add(1, forgeCdnMojangMeta)
+
     maven {
         // location of the maven that hosts JEI files since January 2023
         name = "Jared's maven"
@@ -171,14 +190,18 @@ configurations {
 }
 
 dependencies {
-    implementation files('libs/AdvancedCoreInfo-neoforge-1.21.1-1.0.0.jar')
-    implementation files('libs/AdvancedLootInfo-neoforge-1.21.1-2.0.1.jar')
+    implementation files('libs/AdvancedCoreInfo-neoforge-1.21.1-1.2.0.jar')
+    implementation files('libs/AdvancedLootInfo-neoforge-1.21.1-2.2.0.jar')
     implementation files('libs/emi-1.1.24+1.21.1+neoforge.jar')
     implementation files('libs/silent-gear-1.21.1-neoforge-4.2.1.1.jar')
     implementation files('libs/silent-lib-1.21-neoforge-10.3.1.jar')
     implementation files('libs/forgified-fabric-api-0.116.15+2.3.1+1.21.1.jar')
-    compileOnly("mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}")
-    runtimeOnly("mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}")
+    // JEI 19.76+ moved its config API into the standalone MezzConfig mod, and the
+    // ingredient-list internals are only present in the full jar, so compile against
+    // the full JEI jar packaged in libs/.
+    compileOnly files('libs/jei-1.21.1-neoforge-19.76.1.484.jar')
+    runtimeOnly files('libs/jei-1.21.1-neoforge-19.76.1.484.jar')
+    runtimeOnly files('libs/mezz_config-1.21.1-neoforge-0.7.1-standalone.jar')
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.

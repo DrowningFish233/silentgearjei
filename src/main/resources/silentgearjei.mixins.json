@@ -5,7 +5,8 @@
   "mixins": [
   ],
   "client": [
-    "client.emi.ItemEmiStackMixin"
+    "client.emi.ItemEmiStackMixin",
+    "client.ListElementInfoMixin"
   ],
   "injectors": {
     "defaultRequire": 1
