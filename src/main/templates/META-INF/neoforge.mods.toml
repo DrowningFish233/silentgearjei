@@ -106,7 +106,7 @@ Includes a series of features!
 [[dependencies.${mod_id}]]
     modId="silentgear"
     type="required"
-    versionRange="[4.0.29,)"
+    versionRange="[4.2.6,)"
     ordering="NONE"
     side="BOTH"
 # Features are specific properties of the game environment, that you may want to declare you require. This example declares
