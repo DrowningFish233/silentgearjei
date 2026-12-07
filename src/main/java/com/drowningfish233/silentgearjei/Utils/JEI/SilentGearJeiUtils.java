@@ -5,10 +5,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.silentchaos512.gear.api.material.Material;
+import net.silentchaos512.gear.api.part.GearPart;
 import net.silentchaos512.gear.api.part.PartType;
 import net.silentchaos512.gear.api.property.GearProperty;
+import net.silentchaos512.gear.api.property.NumberProperty;
+import net.silentchaos512.gear.api.property.NumberPropertyValue;
 import net.silentchaos512.gear.api.util.PropertyKey;
 import net.silentchaos512.gear.gear.material.MaterialInstance;
+import net.silentchaos512.gear.gear.part.PartInstance;
 import net.silentchaos512.gear.gear.trait.Trait;
 import net.silentchaos512.gear.setup.SgRegistries;
 import net.silentchaos512.gear.setup.gear.GearTypes;
@@ -101,9 +105,37 @@ public final class SilentGearJeiUtils {
         MaterialInstance inst = MaterialInstance.of(material);
         var mods = inst.getPropertyModifiers(partType, PropertyKey.of(property, GearTypes.ALL.get()));
 
+        if (mods.isEmpty() && isEnchantmentDamage(property) && property instanceof NumberProperty numberProperty) {
+            mods = getPartDefaultModifiers(partType, numberProperty);
+        }
+
         Component formattedText = SilentGearVersionAdapter.formatTextUnchecked(mods, property);
 
         return FORMAT_CODES.matcher(formattedText.getString()).replaceAll("");
+    }
+
+    public static boolean isEnchantmentDamage(GearProperty<?, ?> property) {
+        if (property == null) return false;
+        ResourceLocation key = SgRegistries.GEAR_PROPERTY.getKey(property);
+        return key != null && key.getPath().equals("enchantment_damage");
+    }
+
+    public static List<NumberPropertyValue> getPartDefaultModifiers(PartType partType, NumberProperty property) {
+        NumberPropertyValue strongest = null;
+        for (GearPart part : SgRegistries.PART.getPartsOfType(partType)) {
+            try {
+                PartInstance instance = PartInstance.of(part);
+                for (NumberPropertyValue mod : instance.getPropertyModifiers(
+                        partType, PropertyKey.of(property, GearTypes.ALL.get()))) {
+                    if (mod.value() == 0.0F) continue;
+                    if (strongest == null || Math.abs(mod.value()) > Math.abs(strongest.value())) {
+                        strongest = mod;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return strongest == null ? List.of() : List.of(strongest);
     }
 
     public static List<GearProperty<?, ?>> getAllProperties() {

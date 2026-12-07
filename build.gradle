@@ -193,7 +193,7 @@ dependencies {
     implementation files('libs/AdvancedCoreInfo-neoforge-1.21.1-1.2.0.jar')
     implementation files('libs/AdvancedLootInfo-neoforge-1.21.1-2.2.0.jar')
     implementation files('libs/emi-1.1.24+1.21.1+neoforge.jar')
-    implementation files('libs/silent-gear-1.21.1-neoforge-4.2.1.1.jar')
+    implementation files('libs/silent-gear-1.21.1-neoforge-4.2.6.jar')
     implementation files('libs/silent-lib-1.21-neoforge-10.3.1.jar')
     implementation files('libs/forgified-fabric-api-0.116.15+2.3.1+1.21.1.jar')
     // JEI 19.76+ moved its config API into the standalone MezzConfig mod, and the
