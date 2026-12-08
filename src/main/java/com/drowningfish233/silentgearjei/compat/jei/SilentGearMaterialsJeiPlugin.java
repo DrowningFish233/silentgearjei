@@ -1,29 +1,40 @@
 package com.drowningfish233.silentgearjei.compat.jei;
 
 import com.drowningfish233.silentgearjei.SilentGearJei;
-import com.drowningfish233.silentgearjei.Utils.JEI.*;
-import com.yanny.aci.api.Rect;
-import com.yanny.ali.jei.compatibility.jei.JeiScrollWidget;
+import com.drowningfish233.silentgearjei.Utils.JEI.LocalizationKeys;
+import com.drowningfish233.silentgearjei.Utils.JEI.SilentGearJeiUtils;
+import static com.drowningfish233.silentgearjei.Utils.JEI.JeiLayoutConstants.*;
+import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
+import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
+import mezz.jei.api.gui.inputs.IJeiInputHandler;
+import mezz.jei.api.gui.inputs.IJeiUserInput;
 import mezz.jei.api.gui.widgets.IRecipeExtrasBuilder;
 import mezz.jei.api.gui.widgets.IRecipeWidget;
 import mezz.jei.api.helpers.IGuiHelper;
+import mezz.jei.common.input.IInputTarget;
+import mezz.jei.common.input.IInternalKeyMappings;
+import mezz.jei.common.input.UserInput;
+import mezz.jei.common.input.interaction.ConsumedInput;
+import mezz.jei.common.input.interaction.IInputInteraction;
+import mezz.jei.common.input.interaction.MouseDrag;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.navigation.ScreenPosition;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FormattedText;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -34,10 +45,17 @@ import net.silentchaos512.gear.api.property.GearProperty;
 import net.silentchaos512.gear.gear.material.MaterialInstance;
 import net.silentchaos512.gear.setup.SgRegistries;
 import net.silentchaos512.gear.setup.gear.PartTypes;
+import org.joml.Matrix4f;
 
 import java.text.DecimalFormat;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @JeiPlugin
@@ -52,16 +70,52 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
 
     private static final Map<ResourceLocation, List<ItemStack>> MATERIAL_DISPLAY_CACHE = new ConcurrentHashMap<>();
     private static final Map<ResourceLocation, CachedContent> MATERIAL_CONTENT_CACHE = new ConcurrentHashMap<>();
+    private static final Map<Character, Integer> CHAR_WIDTH_CACHE = new HashMap<>();
     private static List<GearProperty<?, ?>> ALL_PROPERTIES = null;
     private static List<PartType> ALL_PART_TYPES = null;
 
-    private static class CachedContent {
-        final List<JeiLineInfo> lines;
-        final int contentHeight;
 
-        CachedContent(List<JeiLineInfo> lines, int contentHeight) {
+
+
+
+
+
+    private static final ResourceLocation SCROLLBAR_BACKGROUND_TEXTURE =
+            ResourceLocation.fromNamespaceAndPath(MODID, "textures/gui/jei_scrollbar_background.png");
+    private static final ResourceLocation SCROLLBAR_MARKER_TEXTURE =
+            ResourceLocation.fromNamespaceAndPath(MODID, "textures/gui/jei_scrollbar_marker.png");
+
+
+
+
+    private record Run(String text, int color) {}
+
+    private static final class RichLine {
+        final int y;
+        final List<Run> runs;
+        final boolean bold;
+
+        RichLine(int y, List<Run> runs, boolean bold) {
+            this.y = y;
+            this.runs = runs;
+            this.bold = bold;
+        }
+    }
+
+    private static final class CachedContent {
+        final List<RichLine> lines;
+        final int contentHeight;
+        final String materialName;
+        final String materialId;
+        final String materialType;
+
+        CachedContent(List<RichLine> lines, int contentHeight,
+                      String materialName, String materialId, String materialType) {
             this.lines = Collections.unmodifiableList(new ArrayList<>(lines));
             this.contentHeight = contentHeight;
+            this.materialName = materialName;
+            this.materialId = materialId;
+            this.materialType = materialType;
         }
     }
 
@@ -83,10 +137,10 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         registration.addRecipes(MATERIAL_TYPE, recipes);
     }
 
-
     private static void buildCache() {
         MATERIAL_DISPLAY_CACHE.clear();
         MATERIAL_CONTENT_CACHE.clear();
+        CHAR_WIDTH_CACHE.clear();
 
         if (ALL_PROPERTIES == null) {
             ALL_PROPERTIES = new ArrayList<>();
@@ -117,7 +171,6 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         }
     }
 
-
     private static List<ItemStack> computeMaterialDisplayStacks(Material material) {
         List<ItemStack> displayStacks = new ArrayList<>();
 
@@ -137,9 +190,6 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         return displayStacks;
     }
 
-    /**
-     * 获取材料的显示物品（从缓存）
-     */
     private static List<ItemStack> getMaterialDisplayStacks(Material material) {
         ResourceLocation materialId = SilentGearJeiUtils.getMaterialId(material);
         if (materialId == null) return Collections.emptyList();
@@ -148,9 +198,6 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         return stacks != null ? stacks : Collections.emptyList();
     }
 
-    /**
-     * 获取材料的内容行（从缓存）
-     */
     private static CachedContent getCachedContent(Material material) {
         ResourceLocation materialId = SilentGearJeiUtils.getMaterialId(material);
         if (materialId == null) return buildContentInternal(material);
@@ -159,61 +206,36 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         return cached != null ? cached : buildContentInternal(material);
     }
 
-    /**
-     * 构建内容行（仅在构建缓存时调用）
-     */
     private static CachedContent buildContentInternal(Material material) {
-        List<JeiLineInfo> allLines = new ArrayList<>();
-        int currentY = 4;
+        Font font = Minecraft.getInstance().font;
+        List<RichLine> lines = new ArrayList<>();
 
-        // 材料名称
         String materialName = SilentGearJeiUtils.getMaterialDisplayName(material, PartTypes.MAIN.get()).getString();
-        allLines.addAll(createTitleLine(materialName, currentY));
-        currentY += !allLines.isEmpty() ?
-                (allLines.get(allLines.size() - 1).y - currentY + TITLE_LINE_HEIGHT) : TITLE_LINE_HEIGHT;
-
-        // ID
         ResourceLocation idResource = SilentGearJeiUtils.getMaterialId(material);
-        String id = idResource != null ? idResource.toString() : Component.translatable(LocalizationKeys.UNKNOWN).getString();
-        allLines.addAll(createLabelValueLines(Component.translatable(LocalizationKeys.ID).getString(), id, currentY));
-        currentY += !allLines.isEmpty() ?
-                (allLines.get(allLines.size() - 1).y - currentY + LINE_HEIGHT) : LINE_HEIGHT;
+        String materialId = idResource != null
+                ? idResource.toString()
+                : Component.translatable(LocalizationKeys.UNKNOWN).getString();
+        String materialType = material.isSimple()
+                ? Component.translatable(LocalizationKeys.TYPE_SIMPLE).getString()
+                : Component.translatable(LocalizationKeys.TYPE_COMPOUND).getString();
 
-        // 父材料
+        int y = 2;
+
         Material parent = SilentGearJeiUtils.getMaterialParent(material);
         if (parent != null) {
             String parentName = SilentGearJeiUtils.getMaterialDisplayName(parent, PartTypes.MAIN.get()).getString();
-            allLines.addAll(createLabelValueLines(Component.translatable(LocalizationKeys.PARENT).getString(), parentName, currentY));
-            currentY += !allLines.isEmpty() ?
-                    (allLines.get(allLines.size() - 1).y - currentY + LINE_HEIGHT) : LINE_HEIGHT;
+            y = addText(lines, font, y, labelValueRuns(translation(LocalizationKeys.PARENT), parentName));
         }
 
-        // 类型
-        String type = material.isSimple() ?
-                Component.translatable(LocalizationKeys.TYPE_SIMPLE).getString() :
-                Component.translatable(LocalizationKeys.TYPE_COMPOUND).getString();
-        allLines.addAll(createLabelValueLines(Component.translatable(LocalizationKeys.TYPE).getString(), type, currentY));
-        currentY += !allLines.isEmpty() ?
-                (allLines.get(allLines.size() - 1).y - currentY + LINE_HEIGHT) : LINE_HEIGHT;
-
-        // 来源
         String source = SilentGearJeiUtils.getMaterialPackName(material);
-        allLines.addAll(createLabelValueLines(Component.translatable(LocalizationKeys.SOURCE).getString(), source, currentY));
-        currentY += !allLines.isEmpty() ?
-                (allLines.get(allLines.size() - 1).y - currentY + LINE_HEIGHT) : LINE_HEIGHT;
+        y = addText(lines, font, y, labelValueRuns(translation(LocalizationKeys.SOURCE), source));
 
-        // 分类
         List<String> categories = SilentGearJeiUtils.getMaterialCategories(material);
         if (!categories.isEmpty()) {
-            String categoriesStr = String.join(", ", categories);
-            allLines.addAll(createLabelValueLines(Component.translatable(LocalizationKeys.CATEGORIES).getString(), categoriesStr, currentY));
-            currentY += !allLines.isEmpty() ?
-                    (allLines.get(allLines.size() - 1).y - currentY + LINE_HEIGHT) : LINE_HEIGHT;
+            y = addText(lines, font, y, labelValueRuns(translation(LocalizationKeys.CATEGORIES),
+                    String.join(", ", categories)));
         }
 
-        currentY += SECTION_SPACING;
-
-        // 处理各个部件的属性 - 使用静态缓存的属性列表
         List<PartType> partTypes = SilentGearJeiUtils.getAllowedPartTypes(material);
         List<GearProperty<?, ?>> properties = ALL_PROPERTIES;
 
@@ -224,54 +246,192 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
 
             for (GearProperty<?, ?> prop : properties) {
                 String rawValue = SilentGearJeiUtils.getMaterialPropertyValue(material, partType, prop);
+                if (!shouldShowProperty(prop, rawValue)) continue;
 
-                if (shouldShowProperty(prop, rawValue)) {
-                    if (!hasPartProperties) {
-                        String partName = partType.getDisplayName().getString();
-                        allLines.addAll(createSectionTitleLine(partName, currentY));
-                        currentY += !allLines.isEmpty() ?
-                                (allLines.get(allLines.size() - 1).y - currentY + LINE_HEIGHT) : LINE_HEIGHT;
-                        hasPartProperties = true;
-                        hasAnyProperty = true;
-                    }
-
-                    String propName = getPropertyDisplayName(prop);
-                    String displayValue = getPropertyDisplayValue(prop, rawValue);
-
-                    allLines.addAll(createPropertyLineSeparate(propName, displayValue, currentY));
-                    currentY += !allLines.isEmpty() ?
-                            (allLines.get(allLines.size() - 1).y - currentY + LINE_HEIGHT) : LINE_HEIGHT;
+                if (!hasPartProperties) {
+                    y += SECTION_GAP;
+                    y = addText(lines, font, y,
+                            List.of(new Run(partType.getDisplayName().getString(), COLOR_SECTION)), true);
+                    hasPartProperties = true;
+                    hasAnyProperty = true;
                 }
+
+                y = addBulletLine(lines, font, y,
+                        getPropertyDisplayName(prop), getPropertyDisplayValue(prop, rawValue));
             }
 
             if (hasPartProperties) {
-                currentY += 2;
+                y += 2;
             }
         }
 
         if (!hasAnyProperty) {
-            String noPropsText = Component.translatable(LocalizationKeys.NO_PROPERTIES).getString();
-            String colorPrefix = "  §0";
-            List<String> noPropsWrapped = wrapTextWithPrefix(noPropsText, TEXT_MAX_WIDTH, colorPrefix);
-            for (String line : noPropsWrapped) {
-                allLines.add(new JeiLineInfo(currentY, line, false));
-                currentY += LINE_HEIGHT;
+            y += SECTION_GAP;
+            y = addText(lines, font, y,
+                    List.of(new Run(Component.translatable(LocalizationKeys.NO_PROPERTIES).getString(),
+                            COLOR_LABEL)));
+        }
+
+        int contentHeight = Math.max(y + CONTENT_BOTTOM_PADDING, VIEWPORT_HEIGHT);
+
+        return new CachedContent(lines, contentHeight, materialName, materialId, materialType);
+    }
+
+    private static List<Run> labelValueRuns(String label, String value) {
+        return List.of(
+                new Run(label + "  ", COLOR_LABEL),
+                valueRun(value)
+        );
+    }
+
+    private static Run valueRun(String value) {
+        if (value == null || value.isEmpty()) {
+            return new Run("", COLOR_VALUE);
+        }
+        try {
+            double num = Double.parseDouble(value.trim());
+            String formatted = DECIMAL_FORMAT.format(num);
+            if (num > 0) {
+                return new Run("+" + formatted, COLOR_POSITIVE);
+            }
+            if (num < 0) {
+                return new Run(formatted, COLOR_NEGATIVE);
+            }
+            return new Run(formatted, COLOR_VALUE);
+        } catch (NumberFormatException ignored) {
+            return new Run(value, COLOR_VALUE);
+        }
+    }
+
+    private static String translation(String key) {
+        return Component.translatable(key).getString();
+    }
+
+    private static int addText(List<RichLine> out, Font font, int startY, List<Run> runs) {
+        return addText(out, font, startY, runs, false);
+    }
+
+    private static int addText(List<RichLine> out, Font font, int startY, List<Run> runs, boolean bold) {
+        List<List<Run>> wrapped = wrapRuns(font, runs, TEXT_WIDTH, null);
+        int y = startY;
+        for (List<Run> lineRuns : wrapped) {
+            if (!lineRuns.isEmpty()) {
+                out.add(new RichLine(y, lineRuns, bold));
+            }
+            y += LINE_HEIGHT;
+        }
+        return y;
+    }
+
+    private static int addBulletLine(List<RichLine> out, Font font, int startY, String name, String value) {
+        Run bullet = new Run("\u2022 ", COLOR_BULLET);
+        List<Run> runs = List.of(
+                bullet,
+                new Run(name + ": ", COLOR_LABEL),
+                valueRun(value)
+        );
+        List<List<Run>> wrapped = wrapRuns(font, runs, TEXT_WIDTH, new Run("   ", COLOR_BULLET));
+        int y = startY;
+        for (List<Run> lineRuns : wrapped) {
+            if (!lineRuns.isEmpty()) {
+                out.add(new RichLine(y, lineRuns, false));
+            }
+            y += LINE_HEIGHT;
+        }
+        return y;
+    }
+
+    private static List<List<Run>> wrapRuns(Font font, List<Run> runs, int firstWidth, Run continuationIndent) {
+        List<Character> chars = new ArrayList<>();
+        List<Integer> colors = new ArrayList<>();
+        for (Run run : runs) {
+            for (int i = 0; i < run.text().length(); i++) {
+                chars.add(run.text().charAt(i));
+                colors.add(run.color());
             }
         }
 
-        int contentHeight = 0;
-        if (!allLines.isEmpty()) {
-            JeiLineInfo lastLine = allLines.get(allLines.size() - 1);
-            contentHeight = lastLine.y + LINE_HEIGHT + 10;
+        int indentWidth = continuationIndent == null ? 0 : font.width(continuationIndent.text());
+        int restWidth = Math.max(firstWidth - indentWidth, 8);
+
+        List<List<Run>> result = new ArrayList<>();
+        int index = 0;
+        boolean firstLine = true;
+
+        while (index < chars.size()) {
+            int limit = firstLine ? firstWidth : restWidth;
+            int start = index;
+            int width = 0;
+            int lastSpace = -1;
+            int probe = index;
+
+            while (probe < chars.size()) {
+                char c = chars.get(probe);
+                int charWidth = charWidth(font, c);
+                if (width + charWidth > limit && probe > start) {
+                    break;
+                }
+                width += charWidth;
+                if (c == ' ') {
+                    lastSpace = probe;
+                }
+                probe++;
+            }
+
+            int end = probe;
+            if (probe < chars.size() && lastSpace > start) {
+                end = lastSpace;
+                probe = lastSpace + 1;
+            }
+            if (probe == start) {
+                probe = start + 1;
+                end = probe;
+            }
+            while (end > start && chars.get(end - 1) == ' ') {
+                end--;
+            }
+
+            List<Run> line = new ArrayList<>();
+            if (!firstLine && continuationIndent != null && end > start) {
+                line.add(continuationIndent);
+            }
+
+            int cursor = start;
+            while (cursor < end) {
+                int color = colors.get(cursor);
+                StringBuilder sb = new StringBuilder();
+                while (cursor < end && colors.get(cursor) == color) {
+                    sb.append(chars.get(cursor));
+                    cursor++;
+                }
+                line.add(new Run(sb.toString(), color));
+            }
+
+            if (!line.isEmpty()) {
+                result.add(line);
+            }
+            index = probe;
+            firstLine = false;
         }
 
-        return new CachedContent(allLines, contentHeight);
+        if (result.isEmpty()) {
+            result.add(new ArrayList<>());
+        }
+        return result;
     }
 
-    private static final int LINE_HEIGHT = 11;
-    private static final int TITLE_LINE_HEIGHT = 14;
-    private static final int SECTION_SPACING = 4;
-    private static final int TEXT_MAX_WIDTH = 155;
+    private static int charWidth(Font font, char c) {
+        Integer cached = CHAR_WIDTH_CACHE.get(c);
+        if (cached != null) {
+            return cached;
+        }
+        int width = font.width(String.valueOf(c));
+        CHAR_WIDTH_CACHE.put(c, width);
+        return width;
+    }
+
+    private static final Pattern LEVEL_HINT_PATTERN = Pattern.compile("level_hint\"\\s*:\\s*\"(\\d+)\"");
+    private static final Pattern NUMBER_PATTERN = Pattern.compile("(\\d+)");
 
     private static boolean hasValue(String value) {
         return value != null &&
@@ -298,18 +458,16 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         }
 
         try {
-            Pattern levelHintPattern = Pattern.compile("level_hint\"\\s*:\\s*\"(\\d+)\"");
-            java.util.regex.Matcher matcher = levelHintPattern.matcher(rawValue);
+            Matcher matcher = LEVEL_HINT_PATTERN.matcher(rawValue);
             if (matcher.find()) {
                 return matcher.group(1);
             }
 
-            Pattern numberPattern = Pattern.compile("(\\d+)");
-            matcher = numberPattern.matcher(rawValue);
+            matcher = NUMBER_PATTERN.matcher(rawValue);
             if (matcher.find()) {
                 return matcher.group(1);
             }
-        } catch (Exception e) {
+        } catch (Exception ignored) {
         }
 
         return "0";
@@ -339,154 +497,352 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         return prop.getDisplayName().getString();
     }
 
-    private static String getColoredValueString(String value) {
-        try {
-            double num = Double.parseDouble(value);
-            String formatted = DECIMAL_FORMAT.format(num);
-            if (num > 0) {
-                return "§a+" + formatted;
-            } else if (num < 0) {
-                return "§c" + formatted;
-            } else {
-                return "§f" + formatted;
+    private static void drawPanel(GuiGraphics guiGraphics, int x, int y, int width, int height) {
+        guiGraphics.fill(x, y, x + width, y + height, PANEL_BORDER_DARK);
+        guiGraphics.fill(x + 2, y + 2, x + width - 2, y + height - 2, PANEL_BORDER_LIGHT);
+        guiGraphics.fill(x + 3, y + 3, x + width - 3, y + height - 3, PANEL_FILL);
+    }
+
+    private static String ellipsize(Font font, String text, int maxWidth) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        if (font.width(text) <= maxWidth) {
+            return text;
+        }
+        String ellipsis = "...";
+        int available = Math.max(maxWidth - font.width(ellipsis), 0);
+        return font.plainSubstrByWidth(text, available) + ellipsis;
+    }
+
+    private static void drawMetaLine(GuiGraphics guiGraphics, Font font, String label, String value, int y) {
+        String shown = ellipsize(font, value, Math.max(HEADER_TEXT_WIDTH - font.width(label + "  "), 1));
+        guiGraphics.drawString(font, label, HEADER_TEXT_X, y, COLOR_META_LABEL, false);
+        guiGraphics.drawString(font, shown, HEADER_TEXT_X + font.width(label + "  "), y, COLOR_META_VALUE, false);
+    }
+
+    private static final class MaterialScrollWidget implements IRecipeWidget, IJeiInputHandler, IInputTarget {
+        private final int x;
+        private final int y;
+        private final int width;
+        private final int height;
+        private final List<RichLine> lines;
+        private final int contentHeight;
+
+        private float scrollY;
+        private boolean dragging;
+        private double dragOriginY;
+
+        MaterialScrollWidget(int x, int y, int width, int height, List<RichLine> lines, int contentHeight) {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+            this.lines = lines;
+            this.contentHeight = Math.max(contentHeight, height);
+        }
+
+        @Override
+        public ScreenPosition getPosition() {
+            return new ScreenPosition(0, 0);
+        }
+
+        @Override
+        public ScreenRectangle getArea() {
+            return new ScreenRectangle(0, 0, CATEGORY_WIDTH, CATEGORY_HEIGHT);
+        }
+
+        @Override
+        public Optional<IInputInteraction> beginInput(Screen screen, UserInput input, IInternalKeyMappings keyBindings) {
+            if (input.getKey().getType() != InputConstants.Type.MOUSE || input.getKey().getValue() != 0) {
+                return Optional.empty();
             }
-        } catch (NumberFormatException ignored) {
-            return "§f" + value;
+            double mouseX = input.getMouseX() - x;
+            double mouseY = input.getMouseY() - y;
+            int barX = width - SCROLLBAR_WIDTH;
+            if (mouseX < barX || hiddenAmount() <= 0) {
+                return Optional.empty();
+            }
+            if (isOverArrow(mouseX, mouseY, true)) {
+                scrollBy(-ARROW_SCROLL_STEP);
+                return Optional.of(ConsumedInput.INSTANCE);
+            }
+            if (isOverArrow(mouseX, mouseY, false)) {
+                scrollBy(ARROW_SCROLL_STEP);
+                return Optional.of(ConsumedInput.INSTANCE);
+            }
+            int[] marker = markerGeometry();
+            if (mouseY < marker[0] || mouseY >= marker[0] + marker[1]) {
+                moveMarkerTo(mouseY - marker[1] / 2.0);
+            }
+            double grabOffset = mouseY - markerGeometry()[0];
+            return Optional.of(MouseDrag.forWidget(
+                    (dragMouseX, dragMouseY, button, dragX, dragY) -> moveMarkerTo(dragMouseY - grabOffset),
+                    () -> {
+                    }
+            ));
         }
-    }
 
-    private static List<String> wrapPlainText(String text, int maxWidth) {
-        Minecraft mc = Minecraft.getInstance();
-        Font font = mc.font;
-
-        List<FormattedText> wrappedLines = font.getSplitter().splitLines(
-                text,
-                maxWidth,
-                Style.EMPTY
-        );
-
-        List<String> result = new ArrayList<>();
-        for (FormattedText line : wrappedLines) {
-            result.add(line.getString());
+        @Override
+        public boolean scroll(double mouseX, double mouseY, double scrollX, double scrollY) {
+            return handleMouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
-        return result;
-    }
 
-    private static List<String> wrapTextWithPrefix(String text, int maxWidth, String colorPrefix) {
-        Minecraft mc = Minecraft.getInstance();
-        Font font = mc.font;
+        @Override
+        public void resetInput() {
+            this.dragging = false;
+        }
 
-        String plainText = ChatFormatting.stripFormatting(text);
+        private int hiddenAmount() {
+            return Math.max(contentHeight - height, 0);
+        }
 
-        List<FormattedText> wrappedLines = font.getSplitter().splitLines(
-                plainText,
-                maxWidth,
-                Style.EMPTY
-        );
+        @Override
+        public void drawWidget(GuiGraphics guiGraphics, double mouseX, double mouseY) {
+            double localX = mouseX - x;
+            double localY = mouseY - y;
+            guiGraphics.pose().pushPose();
+            guiGraphics.pose().translate(x, y, 0.0F);
+            drawContent(guiGraphics);
+            drawScrollbar(guiGraphics, localX, localY);
+            guiGraphics.pose().popPose();
+        }
 
-        List<String> result = new ArrayList<>();
-        for (int i = 0; i < wrappedLines.size(); i++) {
-            String lineText = wrappedLines.get(i).getString();
-            if (i == 0) {
-                result.add(colorPrefix + lineText);
-            } else {
-                result.add(colorPrefix + "  " + lineText);
+        private void drawContent(GuiGraphics guiGraphics) {
+            Font font = Minecraft.getInstance().font;
+
+            Matrix4f matrix = guiGraphics.pose().last().pose();
+            float originX = matrix.m30();
+            float originY = matrix.m31();
+            guiGraphics.enableScissor(
+                    Math.round(originX),
+                    Math.round(originY),
+                    Math.round(originX + width - SCROLLBAR_WIDTH),
+                    Math.round(originY + height)
+            );
+            guiGraphics.pose().pushPose();
+            guiGraphics.pose().translate(0.0F, -scrollY, 0.0F);
+
+            for (RichLine line : lines) {
+                if (line.y + LINE_HEIGHT < scrollY || line.y > scrollY + height) {
+                    continue;
+                }
+                int cursorX = TEXT_LEFT_PAD;
+                for (Run run : line.runs) {
+                    if (run.text().isEmpty()) continue;
+                    String text = line.bold ? "\u00a7l" + run.text() : run.text();
+                    guiGraphics.drawString(font, text, cursorX, line.y, run.color(), false);
+                    cursorX += font.width(run.text());
+                }
+            }
+
+            guiGraphics.pose().popPose();
+            guiGraphics.disableScissor();
+        }
+
+        private void drawScrollbar(GuiGraphics guiGraphics, double mouseX, double mouseY) {
+            int barX = width - SCROLLBAR_WIDTH;
+            drawScrollbarTrack(guiGraphics, barX, 0, SCROLLBAR_WIDTH, height);
+
+            int[] marker = markerGeometry();
+            drawScrollbarMarker(guiGraphics, barX + 1, marker[0], SCROLLBAR_WIDTH - 2, marker[1]);
+
+            drawArrowButton(guiGraphics, barX, 0, mouseX, mouseY, true);
+            drawArrowButton(guiGraphics, barX, height - SCROLLBAR_ARROW_HEIGHT, mouseX, mouseY, false);
+        }
+
+        private void drawArrowButton(GuiGraphics guiGraphics, int x, int y, double mouseX, double mouseY,
+                                     boolean up) {
+            boolean hovered = isOverArrow(mouseX, mouseY, up);
+            int fill = hovered ? 0xFFDCDCDC : 0xFFC9C9C9;
+            guiGraphics.fill(x + 1, y, x + SCROLLBAR_WIDTH - 1, y + SCROLLBAR_ARROW_HEIGHT, fill);
+            guiGraphics.renderOutline(x + 1, y, SCROLLBAR_WIDTH - 2, SCROLLBAR_ARROW_HEIGHT, 0xFF8C8C8C);
+
+            int centerX = x + SCROLLBAR_WIDTH / 2;
+            int top = y + (SCROLLBAR_ARROW_HEIGHT - 5) / 2;
+            for (int row = 0; row < 5; row++) {
+                int half = up ? row : 4 - row;
+                guiGraphics.fill(centerX - half, top + row, centerX + half + 1, top + row + 1, 0xFF4A4A4A);
             }
         }
-        return result;
+
+        private static void drawScrollbarTrack(GuiGraphics guiGraphics, int x, int y, int w, int h) {
+            final int slice = 6;
+            final int textureHeight = 50;
+            final int sourceMiddle = textureHeight - slice * 2;
+            int middle = Math.max(h - slice * 2, 0);
+
+            guiGraphics.blit(SCROLLBAR_BACKGROUND_TEXTURE, x, y, w, slice,
+                    0.0F, 0.0F, w, slice, w, textureHeight);
+            if (middle > 0) {
+                guiGraphics.blit(SCROLLBAR_BACKGROUND_TEXTURE, x, y + slice, w, middle,
+                        0.0F, (float) slice, w, sourceMiddle, w, textureHeight);
+            }
+            guiGraphics.blit(SCROLLBAR_BACKGROUND_TEXTURE, x, y + h - slice, w, slice,
+                    0.0F, (float) (textureHeight - slice), w, slice, w, textureHeight);
+        }
+
+        private static void drawScrollbarMarker(GuiGraphics guiGraphics, int x, int y, int w, int h) {
+            final int textureHeight = 15;
+            final int bodyTop = 2;
+            final int bodyRows = 12;
+            final int bodyBottom = y + h - 1;
+
+            guiGraphics.blit(SCROLLBAR_MARKER_TEXTURE, x, y, w, bodyTop,
+                    0.0F, 0.0F, w, bodyTop, w, textureHeight);
+
+            int cursor = y + bodyTop;
+            while (cursor < bodyBottom) {
+                int rows = Math.min(bodyRows, bodyBottom - cursor);
+                guiGraphics.blit(SCROLLBAR_MARKER_TEXTURE, x, cursor, w, rows,
+                        0.0F, (float) bodyTop, w, rows, w, textureHeight);
+                cursor += rows;
+            }
+
+            guiGraphics.blit(SCROLLBAR_MARKER_TEXTURE, x, bodyBottom, w, 1,
+                    0.0F, (float) (textureHeight - 1), w, 1, w, textureHeight);
+        }
+
+        private int[] markerGeometry() {
+            int trackTop = SCROLLBAR_ARROW_HEIGHT + 1;
+            int trackHeight = height - SCROLLBAR_ARROW_HEIGHT * 2 - 2;
+            int hidden = hiddenAmount();
+
+            if (hidden <= 0) {
+                return new int[]{trackTop, trackHeight};
+            }
+
+            int markerHeight = Math.round(trackHeight * (float) height / (height + hidden));
+            markerHeight = Math.max(SCROLLBAR_MIN_MARKER, Math.min(markerHeight, trackHeight));
+            int travel = trackHeight - markerHeight;
+            int markerY = trackTop + Math.round(travel * (scrollY / (float) hidden));
+            return new int[]{markerY, markerHeight};
+        }
+
+        private void moveMarkerTo(double markerTopY) {
+            int trackTop = SCROLLBAR_ARROW_HEIGHT + 1;
+            int trackHeight = height - SCROLLBAR_ARROW_HEIGHT * 2 - 2;
+            int[] marker = markerGeometry();
+            int travel = Math.max(trackHeight - marker[1], 1);
+            float offset = (float) ((markerTopY - trackTop) / travel);
+            float hidden = hiddenAmount();
+            if (offset < 0.0F) {
+                offset = 0.0F;
+            } else if (offset > 1.0F) {
+                offset = 1.0F;
+            }
+            scrollY = offset * hidden;
+        }
+
+        private boolean isOverArrow(double mouseX, double mouseY, boolean up) {
+            int x = width - SCROLLBAR_WIDTH;
+            int y = up ? 0 : height - SCROLLBAR_ARROW_HEIGHT;
+            return mouseX >= x && mouseX < x + SCROLLBAR_WIDTH
+                    && mouseY >= y && mouseY < y + SCROLLBAR_ARROW_HEIGHT;
+        }
+
+        private void scrollBy(float delta) {
+            scrollY += delta;
+            int hidden = hiddenAmount();
+            if (scrollY < 0) {
+                scrollY = 0;
+            } else if (scrollY > hidden) {
+                scrollY = hidden;
+            }
+        }
+
+        @Override
+        public boolean handleInput(double mouseX, double mouseY, IJeiUserInput input) {
+            InputConstants.Key key = input.getKey();
+            if (key.getType() != InputConstants.Type.MOUSE || key.getValue() != 0) {
+                return false;
+            }
+
+            int barX = width - SCROLLBAR_WIDTH;
+            if (mouseX < barX || hiddenAmount() <= 0) {
+                return false;
+            }
+
+            boolean overUp = isOverArrow(mouseX, mouseY, true);
+            boolean overDown = isOverArrow(mouseX, mouseY, false);
+            int[] marker = markerGeometry();
+            boolean overMarker = !overUp && !overDown
+                    && mouseY >= marker[0] && mouseY < marker[0] + marker[1];
+
+            if (input.isSimulate()) {
+                return true;
+            }
+
+            dragging = false;
+            if (overUp) {
+                scrollBy(-ARROW_SCROLL_STEP);
+                return true;
+            }
+            if (overDown) {
+                scrollBy(ARROW_SCROLL_STEP);
+                return true;
+            }
+            if (overMarker) {
+                dragging = true;
+                dragOriginY = mouseY - marker[0];
+                return true;
+            }
+
+            moveMarkerTo(mouseY - marker[1] / 2.0);
+            dragging = true;
+            dragOriginY = mouseY - markerGeometry()[0];
+            return true;
+        }
+
+        @Override
+        public boolean handleMouseScrolled(double mouseX, double mouseY,
+                                           double scrollDeltaX, double scrollDeltaY) {
+            return scrollFromWheel(scrollDeltaY);
+        }
+
+        private boolean scrollFromWheel(double scrollDeltaY) {
+            if (hiddenAmount() <= 0 || scrollDeltaY == 0) {
+                return false;
+            }
+            scrollBy((float) (-scrollDeltaY * WHEEL_SCROLL_STEP));
+            return true;
+        }
+
+        @Override
+        public boolean handleMouseDragged(double mouseX, double mouseY,
+                                          InputConstants.Key mouseKey, double dragX, double dragY) {
+            if (!dragging || mouseKey.getValue() != InputConstants.MOUSE_BUTTON_LEFT) {
+                return false;
+            }
+            moveMarkerTo(mouseY - dragOriginY);
+            return true;
+        }
     }
 
-    private static List<JeiLineInfo> createLabelValueLines(String label, String value, int startY) {
-        List<JeiLineInfo> lines = new ArrayList<>();
+    private static final class PageScrollRelay implements IJeiInputHandler {
+        private final MaterialScrollWidget widget;
 
-        String fullText = label + " " + value;
-        String colorPrefix = "§3";
-
-        List<String> wrappedLines = wrapTextWithPrefix(fullText, TEXT_MAX_WIDTH, colorPrefix);
-
-        int currentY = startY;
-        for (String line : wrappedLines) {
-            lines.add(new JeiLineInfo(currentY, line, false));
-            currentY += LINE_HEIGHT;
+        private PageScrollRelay(MaterialScrollWidget widget) {
+            this.widget = widget;
         }
 
-        return lines;
+        @Override
+        public ScreenRectangle getArea() {
+            return new ScreenRectangle(0, 0, CATEGORY_WIDTH, CATEGORY_HEIGHT);
+        }
+
+        @Override
+        public boolean handleMouseScrolled(double mouseX, double mouseY,
+                                           double scrollDeltaX, double scrollDeltaY) {
+            return widget.scrollFromWheel(scrollDeltaY);
+        }
     }
-
-    private static List<JeiLineInfo> createPropertyLineSeparate(String propName, String value, int startY) {
-        List<JeiLineInfo> lines = new ArrayList<>();
-
-        String coloredValue = getColoredValueString(value);
-        String prefixText = "  §0" + propName + ": ";
-
-        Minecraft mc = Minecraft.getInstance();
-        Font font = mc.font;
-
-        String fullPlain = propName + ": " + ChatFormatting.stripFormatting(value);
-        if (font.width(fullPlain) <= TEXT_MAX_WIDTH) {
-            lines.add(new JeiLineInfo(startY, prefixText + coloredValue, false));
-            return lines;
-        }
-
-        List<String> propWrapped = wrapPlainText(prefixText, TEXT_MAX_WIDTH);
-        for (String line : propWrapped) {
-            lines.add(new JeiLineInfo(startY, line, false));
-            startY += LINE_HEIGHT;
-        }
-
-        String valueIndent = "    ";
-        List<String> valueWrapped = wrapPlainText(coloredValue, TEXT_MAX_WIDTH - font.width(valueIndent));
-        for (String line : valueWrapped) {
-            lines.add(new JeiLineInfo(startY, valueIndent + line, false));
-            startY += LINE_HEIGHT;
-        }
-
-        return lines;
-    }
-
-    private static List<JeiLineInfo> createTitleLine(String title, int startY) {
-        List<JeiLineInfo> lines = new ArrayList<>();
-
-        String colorPrefix = "§6§l";
-        List<String> wrappedLines = wrapTextWithPrefix(title, TEXT_MAX_WIDTH, colorPrefix);
-
-        int currentY = startY;
-        for (String line : wrappedLines) {
-            lines.add(new JeiLineInfo(currentY, line, true));
-            currentY += TITLE_LINE_HEIGHT;
-        }
-
-        return lines;
-    }
-
-    private static List<JeiLineInfo> createSectionTitleLine(String title, int startY) {
-        List<JeiLineInfo> lines = new ArrayList<>();
-
-        String colorPrefix = "§b■ ";
-        List<String> wrappedLines = wrapTextWithPrefix(title, TEXT_MAX_WIDTH, colorPrefix);
-
-        int currentY = startY;
-        for (String line : wrappedLines) {
-            lines.add(new JeiLineInfo(currentY, line, false));
-            currentY += LINE_HEIGHT;
-        }
-
-        return lines;
-    }
-
 
     public static class MaterialCategory implements IRecipeCategory<Material> {
-        private final IDrawable background;
         private final IDrawable icon;
         private final Component localizedName;
 
-        private static final int CONTENT_X = 23;
-
         public MaterialCategory(IGuiHelper guiHelper) {
-            this.background = guiHelper.createBlankDrawable(
-                    JeiLayoutConstants.SCROLL_AREA_WIDTH + 6,
-                    JeiLayoutConstants.SCROLL_AREA_HEIGHT + 20
-            );
             this.icon = guiHelper.createDrawableIngredient(VanillaTypes.ITEM_STACK,
                     new ItemStack(Items.IRON_INGOT));
             this.localizedName = Component.translatable(LocalizationKeys.JEI_MATERIALS);
@@ -503,8 +859,13 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         }
 
         @Override
-        public IDrawable getBackground() {
-            return background;
+        public int getWidth() {
+            return CATEGORY_WIDTH;
+        }
+
+        @Override
+        public int getHeight() {
+            return CATEGORY_HEIGHT;
         }
 
         @Override
@@ -518,48 +879,48 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
 
             if (!displayStacks.isEmpty()) {
                 Ingredient combinedIngredient = Ingredient.of(displayStacks.toArray(new ItemStack[0]));
-                builder.addSlot(RecipeIngredientRole.INPUT, JeiLayoutConstants.ICON_X, JeiLayoutConstants.ICON_Y)
+                builder.addSlot(RecipeIngredientRole.INPUT, HEADER_SLOT_X, HEADER_SLOT_Y)
                         .setStandardSlotBackground()
                         .addIngredients(combinedIngredient);
             }
         }
 
         @Override
+        public void draw(Material material, IRecipeSlotsView recipeSlotsView, GuiGraphics guiGraphics,
+                         double mouseX, double mouseY) {
+            CachedContent cached = getCachedContent(material);
+            Font font = Minecraft.getInstance().font;
+
+            guiGraphics.fill(0, 0, CATEGORY_WIDTH, CATEGORY_HEIGHT, PAGE_BACKGROUND);
+
+            drawPanel(guiGraphics, HEADER_X, HEADER_Y, HEADER_WIDTH, HEADER_HEIGHT);
+            guiGraphics.drawString(font, "\u00a7l" + ellipsize(font, cached.materialName, HEADER_TEXT_WIDTH),
+                    HEADER_TEXT_X, HEADER_TITLE_Y, COLOR_TITLE, false);
+
+            drawMetaLine(guiGraphics, font, translation(LocalizationKeys.ID), cached.materialId, HEADER_ID_Y);
+            drawMetaLine(guiGraphics, font, translation(LocalizationKeys.TYPE), cached.materialType, HEADER_TYPE_Y);
+
+            drawPanel(guiGraphics, CONTENT_X, CONTENT_Y, CONTENT_WIDTH, CONTENT_HEIGHT);
+        }
+
+        @Override
         public void createRecipeExtras(IRecipeExtrasBuilder builder, Material material, IFocusGroup focuses) {
             CachedContent cached = getCachedContent(material);
 
-            if (!cached.lines.isEmpty()) {
-                List<IRecipeWidget> lineWidgets = new ArrayList<>();
-
-                for (JeiLineInfo line : cached.lines) {
-                    lineWidgets.add(JeiWidgetFactory.createTextWidget(
-                            line.text,
-                            CONTENT_X,
-                            line.y,
-                            line.isBold
-                    ));
-                }
-
-                JeiScrollWidget mainScrollWidget = new JeiScrollWidget(
-                        new Rect(
-                                JeiLayoutConstants.SCROLL_AREA_X,
-                                JeiLayoutConstants.SCROLL_AREA_Y,
-                                JeiLayoutConstants.SCROLL_AREA_WIDTH + JeiScrollWidget.getScrollbarExtraWidth(),
-                                JeiLayoutConstants.SCROLL_AREA_HEIGHT
-                        ),
-                        JeiLayoutConstants.SCROLL_AREA_WIDTH,
-                        cached.contentHeight,
-                        lineWidgets
-                );
-
-                builder.addWidget(mainScrollWidget);
-                builder.addInputHandler(mainScrollWidget);
-            } else {
+            if (cached.lines.isEmpty()) {
                 builder.addText(Component.translatable(LocalizationKeys.NO_INFO),
-                                JeiLayoutConstants.SCROLL_AREA_WIDTH, JeiLayoutConstants.LINE_HEIGHT)
-                        .setPosition(JeiLayoutConstants.SCROLL_AREA_X, JeiLayoutConstants.SCROLL_AREA_Y)
-                        .setColor(0xFF888888);
+                                VIEWPORT_WIDTH - SCROLLBAR_WIDTH, VIEWPORT_HEIGHT)
+                        .setPosition(VIEWPORT_X, VIEWPORT_Y)
+                        .setColor(COLOR_LABEL);
+                return;
             }
+
+            MaterialScrollWidget widget = new MaterialScrollWidget(
+                    VIEWPORT_X, VIEWPORT_Y, VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
+                    cached.lines, cached.contentHeight);
+            builder.addWidget(widget);
+            builder.addInputHandler(widget);
+            builder.addInputHandler(new PageScrollRelay(widget));
         }
     }
 }

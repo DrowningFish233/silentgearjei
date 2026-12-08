@@ -1,7 +1,9 @@
 package com.drowningfish233.silentgearjei.compat.jei;
 
 import com.drowningfish233.silentgearjei.SilentGearJei;
-import com.drowningfish233.silentgearjei.Utils.JEI.*;
+import com.drowningfish233.silentgearjei.Utils.JEI.LocalizationKeys;
+import com.drowningfish233.silentgearjei.Utils.JEI.SilentGearJeiUtils;
+import static com.drowningfish233.silentgearjei.Utils.JEI.JeiLayoutConstants.*;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
@@ -19,7 +21,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.Registry;
-import net.minecraft.network.chat.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -35,7 +39,13 @@ import net.silentchaos512.gear.gear.trait.Trait;
 import net.silentchaos512.gear.setup.SgRegistries;
 import net.silentchaos512.gear.setup.gear.GearProperties;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @JeiPlugin
@@ -69,9 +79,6 @@ public class SilentGearTraitsJeiPlugin implements IModPlugin {
         registration.addRecipes(TRAIT_TYPE, allTraits);
     }
 
-    /**
-     * 构建缓存
-     */
     private static void buildCache() {
         TRAIT_TO_MATERIALS_CACHE.clear();
         MATERIAL_DISPLAY_CACHE.clear();
@@ -84,7 +91,6 @@ public class SilentGearTraitsJeiPlugin implements IModPlugin {
             }
         }
 
-        // 初始化部件类型
         if (ALL_PART_TYPES == null) {
             ALL_PART_TYPES = new ArrayList<>();
             for (PartType partType : SgRegistries.PART_TYPE) {
@@ -113,7 +119,7 @@ public class SilentGearTraitsJeiPlugin implements IModPlugin {
                                 }
                             }
                         }
-                    } catch (Exception e) {
+                    } catch (Exception ignored) {
                     }
                 }
             }
@@ -128,9 +134,6 @@ public class SilentGearTraitsJeiPlugin implements IModPlugin {
         }
     }
 
-    /**
-     * 计算并缓存材料的显示物品
-     */
     private static List<ItemStack> computeMaterialDisplayStacks(Material material) {
         return MATERIAL_DISPLAY_CACHE.computeIfAbsent(material, m -> {
             List<ItemStack> stacks = new ArrayList<>();
@@ -151,46 +154,28 @@ public class SilentGearTraitsJeiPlugin implements IModPlugin {
         });
     }
 
-    /**
-     * 获取包含指定特质的所有材料
-     */
     private static List<Material> getMaterialsWithTrait(Trait trait) {
         ResourceLocation traitId = SgRegistries.TRAIT.getKey(trait);
         List<Material> materials = TRAIT_TO_MATERIALS_CACHE.get(traitId);
         return materials != null ? materials : Collections.emptyList();
     }
 
-    /**
-     * 获取材料的显示物品
-     */
     private static List<ItemStack> getMaterialDisplayStacks(Material material) {
         List<ItemStack> stacks = MATERIAL_DISPLAY_CACHE.get(material);
         return stacks != null ? stacks : Collections.emptyList();
     }
 
     public static class TraitCategory implements IRecipeCategory<Trait> {
-        private final IDrawable background;
+
         private final IDrawable icon;
         private final IDrawable slotBackground;
         private final Component localizedName;
 
-        private final int maxRows;
-        private final int slotsPerRow;
-        private final int maxSlots;
-
         public TraitCategory(IGuiHelper guiHelper) {
-            this.background = guiHelper.createBlankDrawable(JeiLayoutConstants.SCROLL_AREA_WIDTH + 12,
-                    JeiLayoutConstants.SCROLL_AREA_HEIGHT + 20);
             this.icon = guiHelper.createDrawableIngredient(VanillaTypes.ITEM_STACK,
                     new ItemStack(Items.ENCHANTED_BOOK));
             this.slotBackground = guiHelper.getSlotDrawable();
             this.localizedName = Component.translatable(LocalizationKeys.JEI_TRAITS);
-
-            this.slotsPerRow = JeiLayoutConstants.SLOTS_PER_ROW;
-            this.maxRows = JeiLayoutConstants.ENABLE_DYNAMIC_ROW_CALCULATION ?
-                    JeiLayoutConstants.MAX_MATERIAL_ROWS :
-                    JeiLayoutConstants.FIXED_MAX_ROWS;
-            this.maxSlots = this.slotsPerRow * this.maxRows;
         }
 
         @Override
@@ -209,113 +194,120 @@ public class SilentGearTraitsJeiPlugin implements IModPlugin {
         }
 
         @Override
-        public IDrawable getBackground() {
-            return background;
+        public int getWidth() {
+            return CATEGORY_WIDTH;
+        }
+
+        @Override
+        public int getHeight() {
+            return CATEGORY_HEIGHT;
         }
 
         @Override
         public void setRecipe(IRecipeLayoutBuilder builder, Trait trait, IFocusGroup focuses) {
-            builder.addInvisibleIngredients(RecipeIngredientRole.INPUT)
-                    .addIngredient(VanillaTypes.ITEM_STACK, new ItemStack(Items.ENCHANTED_BOOK));
+            List<ItemStack> materialStacks = collectMaterialStacks(trait);
+            if (materialStacks.isEmpty()) {
+                return;
+            }
 
-            List<Material> allMaterials = SilentGearTraitsJeiPlugin.getMaterialsWithTrait(trait);
+            builder.addSlot(RecipeIngredientRole.INPUT, HEADER_SLOT_X, HEADER_SLOT_Y)
+                    .addIngredients(Ingredient.of(materialStacks.toArray(new ItemStack[0])))
+                    .setStandardSlotBackground();
+        }
 
-            if (allMaterials.isEmpty()) return;
+        private static List<ItemStack> collectMaterialStacks(Trait trait) {
+            Map<Item, Integer> counts = new LinkedHashMap<>();
+            Map<Item, ItemStack> samples = new LinkedHashMap<>();
 
-            Map<Item, List<ItemStack>> groupedMaterials = new LinkedHashMap<>();
-
-            for (Material material : allMaterials) {
-                List<ItemStack> displayStacks = SilentGearTraitsJeiPlugin.getMaterialDisplayStacks(material);
-                for (ItemStack stack : displayStacks) {
-                    if (!stack.isEmpty()) {
-                        groupedMaterials.computeIfAbsent(stack.getItem(), k -> new ArrayList<>())
-                                .add(stack);
+            for (Material material : SilentGearTraitsJeiPlugin.getMaterialsWithTrait(trait)) {
+                for (ItemStack stack : SilentGearTraitsJeiPlugin.getMaterialDisplayStacks(material)) {
+                    if (stack.isEmpty()) {
+                        continue;
                     }
+                    Item item = stack.getItem();
+                    samples.putIfAbsent(item, stack);
+                    counts.merge(item, 1, Integer::sum);
                 }
             }
 
-            List<List<ItemStack>> slotContents = new ArrayList<>();
-            for (int i = 0; i < maxSlots; i++) {
-                slotContents.add(new ArrayList<>());
+            List<ItemStack> result = new ArrayList<>();
+            for (Map.Entry<Item, ItemStack> entry : samples.entrySet()) {
+                ItemStack display = entry.getValue().copy();
+                display.setCount(Math.min(counts.getOrDefault(entry.getKey(), 1), 64));
+                result.add(display);
+            }
+            return result;
+        }
+
+        @Override
+        public void draw(Trait trait, IRecipeSlotsView slotsView, GuiGraphics guiGraphics,
+                         double mouseX, double mouseY) {
+            Font font = Minecraft.getInstance().font;
+
+            guiGraphics.fill(0, 0, CATEGORY_WIDTH, CATEGORY_HEIGHT, PAGE_BACKGROUND);
+
+            drawPanel(guiGraphics, HEADER_X, HEADER_Y, HEADER_WIDTH, HEADER_HEIGHT);
+            drawPanel(guiGraphics, CONTENT_X, CONTENT_Y, CONTENT_WIDTH, CONTENT_HEIGHT);
+
+            String name = SilentGearJeiUtils.getTraitDisplayName(trait).getString();
+            guiGraphics.drawString(font, "\u00a7l" + ellipsize(font, name, HEADER_TEXT_WIDTH),
+                    HEADER_TEXT_X, HEADER_TITLE_Y, COLOR_TITLE, false);
+
+            drawMetaLine(guiGraphics, font, Component.translatable(LocalizationKeys.ID),
+                    String.valueOf(SilentGearJeiUtils.getTraitId(trait)), HEADER_ID_Y);
+            drawMetaLine(guiGraphics, font, Component.translatable(LocalizationKeys.MAX_LEVEL),
+                    String.valueOf(trait.getMaxLevel()), HEADER_LEVEL_Y);
+
+            guiGraphics.drawString(font,
+                    "\u00a7l" + Component.translatable(LocalizationKeys.DESCRIPTION).getString(),
+                    TRAITS_TEXT_LEFT, TRAITS_SECTION_TITLE_Y, COLOR_TITLE, false);
+
+            String description = SilentGearJeiUtils.getTraitDescription(trait).getString();
+            if (description == null || description.isBlank()) {
+                guiGraphics.drawString(font,
+                        Component.translatable(LocalizationKeys.NO_DESCRIPTION).getString(),
+                        TRAITS_TEXT_LEFT, TRAITS_DESCRIPTION_Y, COLOR_EMPTY, false);
+                return;
             }
 
-            int index = 0;
-            for (Map.Entry<Item, List<ItemStack>> entry : groupedMaterials.entrySet()) {
-                int slotIndex = index % maxSlots;
-                slotContents.get(slotIndex).addAll(entry.getValue());
-                index++;
-            }
-
-            int nonEmptySlots = 0;
-            for (List<ItemStack> slot : slotContents) {
-                if (!slot.isEmpty()) nonEmptySlots++;
-            }
-            int rowsNeeded = (int) Math.ceil((double) nonEmptySlots / slotsPerRow);
-            int rowsToShow = Math.min(rowsNeeded, maxRows);
-
-            for (int slotId = 0; slotId < maxSlots; slotId++) {
-                List<ItemStack> stacksInSlot = slotContents.get(slotId);
-                if (!stacksInSlot.isEmpty()) {
-                    int row = slotId / slotsPerRow;
-                    int col = slotId % slotsPerRow;
-
-                    if (row < rowsToShow) {
-                        int slotX = JeiLayoutConstants.MATERIAL_AREA_START_X + col * JeiLayoutConstants.SLOT_SIZE;
-                        int slotY = JeiLayoutConstants.MATERIAL_AREA_START_Y + row * JeiLayoutConstants.SLOT_SIZE;
-
-                        Set<ItemStack> uniqueStacks = new LinkedHashSet<>(stacksInSlot);
-                        Ingredient ingredient = Ingredient.of(uniqueStacks.toArray(new ItemStack[0]));
-
-                        builder.addSlot(RecipeIngredientRole.INPUT, slotX, slotY)
-                                .addIngredients(ingredient)
-                                .setBackground(slotBackground, -1, -1);
+            int width = CONTENT_WIDTH - 2 * TRAITS_TEXT_LEFT;
+            int bottom = CONTENT_Y + CONTENT_HEIGHT - 4;
+            int y = TRAITS_DESCRIPTION_Y;
+            for (String paragraph : description.split("\n")) {
+                for (FormattedText line : font.getSplitter().splitLines(paragraph, width, Style.EMPTY)) {
+                    if (y + LINE_HEIGHT > bottom) {
+                        return;
                     }
+                    guiGraphics.drawString(font, line.getString(), TRAITS_TEXT_LEFT, y, COLOR_META_VALUE, false);
+                    y += LINE_HEIGHT;
                 }
             }
         }
 
-        @Override
-        public void draw(Trait trait, IRecipeSlotsView slotsView, GuiGraphics graphics,
-                         double mouseX, double mouseY) {
-            Font font = Minecraft.getInstance().font;
+        private static void drawPanel(GuiGraphics guiGraphics, int x, int y, int width, int height) {
+            guiGraphics.fill(x, y, x + width, y + height, PANEL_BORDER_DARK);
+            guiGraphics.fill(x + 2, y + 2, x + width - 2, y + height - 2, PANEL_BORDER_LIGHT);
+            guiGraphics.fill(x + 3, y + 3, x + width - 3, y + height - 3, PANEL_FILL);
+        }
 
-            int currentY = JeiLayoutConstants.TOP_PADDING;
+        private static void drawMetaLine(GuiGraphics guiGraphics, Font font, Component label,
+                                         String value, int y) {
+            String labelText = label.getString();
+            guiGraphics.drawString(font, labelText, HEADER_TEXT_X, y, COLOR_META_LABEL, false);
+            int valueX = HEADER_TEXT_X + font.width(labelText) + 4;
+            int valueWidth = HEADER_TEXT_X + HEADER_TEXT_WIDTH - valueX;
+            guiGraphics.drawString(font, ellipsize(font, value, valueWidth), valueX, y, COLOR_META_VALUE, false);
+        }
 
-            String name = SilentGearJeiUtils.getTraitDisplayName(trait).getString();
-            MutableComponent nameComponent = Component.literal(name)
-                    .withStyle(style -> style.withBold(true).withColor(TextColor.fromRgb(JeiLayoutConstants.TEXT_COLOR_PURPLE)));
-            int nameWidth = font.width(nameComponent);
-            int nameX = (JeiLayoutConstants.SCROLL_AREA_WIDTH + 12 - nameWidth) / 2;
-            graphics.drawString(font, nameComponent.getVisualOrderText(), nameX, currentY,
-                    JeiLayoutConstants.TEXT_COLOR_PURPLE, false);
-            currentY += JeiLayoutConstants.TITLE_HEIGHT + 2;
-
-            String id = JeiTextUtils.colored(LocalizationKeys.ID, "§7").getString() + " " +
-                    SilentGearJeiUtils.getTraitId(trait);
-            graphics.drawString(font, id, JeiLayoutConstants.TEXT_START_X, currentY,
-                    JeiLayoutConstants.TEXT_COLOR_GRAY, false);
-            currentY += JeiLayoutConstants.LINE_HEIGHT + JeiLayoutConstants.LINE_SPACING;
-
-            String maxLevel = JeiTextUtils.colored(LocalizationKeys.MAX_LEVEL, "§7").getString() + " " +
-                    trait.getMaxLevel();
-            graphics.drawString(font, maxLevel, JeiLayoutConstants.TEXT_START_X, currentY,
-                    JeiLayoutConstants.TEXT_COLOR_GRAY, false);
-            currentY += JeiLayoutConstants.LINE_HEIGHT + JeiLayoutConstants.SECTION_SPACING;
-
-            String descTitle = "§n" + JeiTextUtils.formatted(LocalizationKeys.DESCRIPTION).getString();
-            graphics.drawString(font, descTitle, JeiLayoutConstants.TEXT_START_X, currentY,
-                    JeiLayoutConstants.TEXT_COLOR_BLACK, false);
-            currentY += JeiLayoutConstants.TITLE_HEIGHT + 2;
-
-            String description = SilentGearJeiUtils.getTraitDescription(trait).getString();
-            List<FormattedText> wrappedLines = font.getSplitter()
-                    .splitLines(description, JeiLayoutConstants.SCROLL_AREA_WIDTH - 8, Style.EMPTY);
-
-            for (FormattedText line : wrappedLines) {
-                graphics.drawString(font, line.getString(), JeiLayoutConstants.TEXT_START_X, currentY,
-                        JeiLayoutConstants.TEXT_COLOR_DARK_GRAY, false);
-                currentY += JeiLayoutConstants.LINE_HEIGHT;
+        private static String ellipsize(Font font, String text, int maxWidth) {
+            if (maxWidth <= 0) {
+                return "";
             }
+            if (font.width(text) <= maxWidth) {
+                return text;
+            }
+            String ellipsis = "...";
+            return font.plainSubstrByWidth(text, Math.max(0, maxWidth - font.width(ellipsis))) + ellipsis;
         }
     }
 }

@@ -7,120 +7,148 @@ import org.apache.logging.log4j.Logger;
 public final class JeiLayoutConstants {
     private static final Logger LOGGER = LogManager.getLogger();
 
-    // 图标相关
-    public static int ICON_SIZE = 18;
-    public static int ICON_X = 1;
-    public static int ICON_Y = 1;
-    public static int TEXT_START_X = 23;
+    public static int CATEGORY_WIDTH = 196;
+    public static int CATEGORY_HEIGHT = 192;
 
-    // 文本相关
-    public static int TOP_PADDING = 4;
-    public static int LINE_HEIGHT = 9;
-    public static int LINE_SPACING = 2;
-    public static int INDENT = 10;
-    public static int TITLE_HEIGHT = 12;
-    public static int SECTION_SPACING = 4;
-    public static int TEXT_MAX_WIDTH = 140;
+    public static int HEADER_X = 4;
+    public static int HEADER_Y = 4;
+    public static int HEADER_WIDTH = 188;
+    public static int HEADER_HEIGHT = 44;
+    public static int HEADER_SLOT_X = 13;
+    public static int HEADER_SLOT_Y = 18;
+    public static int HEADER_TEXT_X = 36;
+    public static int HEADER_TEXT_WIDTH = 150;
+    public static int HEADER_TITLE_Y = 9;
+    public static int HEADER_ID_Y = 21;
+    public static int HEADER_TYPE_Y = 33;
+    public static int HEADER_LEVEL_Y = 33;
 
-    // 滚动区域
-    public static int SCROLL_AREA_X = 0;
-    public static int SCROLL_AREA_Y = 3;
-    public static int SCROLL_AREA_WIDTH = 164;
-    public static int SCROLL_AREA_HEIGHT = 180;
+    public static int CONTENT_X = 4;
+    public static int CONTENT_Y = 52;
+    public static int CONTENT_WIDTH = 188;
+    public static int CONTENT_HEIGHT = 136;
 
-    // 槽位布局
-    public static int MATERIAL_AREA_START_X = 1;
-    public static int MATERIAL_AREA_START_Y = 100;
-    public static int SLOT_SIZE = 18;
-    public static int SLOTS_PER_ROW = 9;
+    public static int PANEL_BORDER_INSET = 2;
+    public static int PANEL_FILL_INSET = 3;
 
-    // 新增：行数限制配置
-    public static int MAX_MATERIAL_ROWS = 3;
-    public static int FIXED_MAX_ROWS = 3;
-    public static boolean ENABLE_DYNAMIC_ROW_CALCULATION = true;
+    public static int VIEWPORT_X = 7;
+    public static int VIEWPORT_Y = 55;
+    public static int VIEWPORT_WIDTH = 182;
+    public static int VIEWPORT_HEIGHT = 130;
 
-    // 文本限制
-    public static int MAX_PARTS_PER_LINE = 3;
-    public static int MAX_TRAIT_LINE_WIDTH = 35;
-    public static int TOOLTIP_WIDTH = 35;
+    public static int TEXT_LEFT_PAD = 2;
+    public static int TEXT_WIDTH = 162;
+    public static int LINE_HEIGHT = 10;
+    public static int SECTION_GAP = 6;
+    public static int CONTENT_BOTTOM_PADDING = 4;
 
-    // 颜色常量
-    public static int TEXT_COLOR_GRAY = 0xFF888888;
-    public static int TEXT_COLOR_PURPLE = 0xFFAA00AA;
-    public static int TEXT_COLOR_BLACK = 0xFF000000;
-    public static int TEXT_COLOR_DARK_GRAY = 0xFF555555;
-    public static String COLOR_LABEL = "§3";
-    public static String COLOR_VALUE = "§f";
-    public static String COLOR_TITLE = "§6§l";
-    public static String COLOR_SUBTITLE = "§b§n";
-    public static String COLOR_PROP_NAME = "§7";
+    public static int TRAITS_TEXT_LEFT = 8;
+    public static int TRAITS_SECTION_TITLE_Y = 56;
+    public static int TRAITS_DESCRIPTION_Y = 68;
 
-    private JeiLayoutConstants() {}
+    public static int SCROLLBAR_WIDTH = 14;
+    public static int SCROLLBAR_ARROW_HEIGHT = 11;
+    public static int SCROLLBAR_MIN_MARKER = 14;
 
-    private static int parseColor(String colorStr, int defaultValue) {
-        try {
-            if (colorStr.startsWith("0x") || colorStr.startsWith("0X")) {
-                return Integer.parseUnsignedInt(colorStr.substring(2), 16);
-            } else if (colorStr.startsWith("#")) {
-                return Integer.parseUnsignedInt(colorStr.substring(1), 16);
-            } else {
-                return Integer.parseUnsignedInt(colorStr, 16);
-            }
-        } catch (Exception e) {
-            LOGGER.error("Failed to parse color: {}, using default: {}", colorStr, defaultValue);
-            return defaultValue;
-        }
+    public static float WHEEL_SCROLL_STEP = 24.0F;
+    public static float ARROW_SCROLL_STEP = 18.0F;
+
+    public static int PAGE_BACKGROUND = 0xFFB6B6B6;
+    public static int PANEL_BORDER_DARK = 0xFF373737;
+    public static int PANEL_BORDER_LIGHT = 0xFFFFFFFF;
+    public static int PANEL_FILL = 0xFFC6C6C6;
+    public static int COLOR_TITLE = 0xFF2B2B2B;
+    public static int COLOR_META_LABEL = 0xFF6B6B6B;
+    public static int COLOR_META_VALUE = 0xFF3F3F3F;
+    public static int COLOR_SECTION = 0xFF2B2B2B;
+    public static int COLOR_LABEL = 0xFF5E5E5E;
+    public static int COLOR_VALUE = 0xFF333333;
+    public static int COLOR_BULLET = 0xFF7A7A7A;
+    public static int COLOR_POSITIVE = 0xFF2E7D32;
+    public static int COLOR_NEGATIVE = 0xFFA0392C;
+    public static int COLOR_EMPTY = 0xFF8A8A8A;
+
+    private JeiLayoutConstants() {
     }
 
     public static void init() {
         Config.Client config = Config.CLIENT;
 
-        // 图标相关
-        ICON_SIZE = config.iconSize.get();
-        ICON_X = config.iconX.get();
-        ICON_Y = config.iconY.get();
-        TEXT_START_X = config.textStartX.get();
+        CATEGORY_WIDTH = config.pageWidth.get();
+        CATEGORY_HEIGHT = config.pageHeight.get();
 
-        // 文本相关
-        TOP_PADDING = config.topPadding.get();
+        HEADER_X = config.headerX.get();
+        HEADER_Y = config.headerY.get();
+        HEADER_WIDTH = config.headerWidth.get();
+        HEADER_HEIGHT = config.headerHeight.get();
+        HEADER_SLOT_X = config.headerSlotX.get();
+        HEADER_SLOT_Y = config.headerSlotY.get();
+        HEADER_TEXT_X = config.headerTextX.get();
+        HEADER_TEXT_WIDTH = config.headerTitleWidth.get();
+        HEADER_TITLE_Y = config.headerTitleY.get();
+        HEADER_ID_Y = config.headerMeta1Y.get();
+        HEADER_TYPE_Y = config.headerMeta2Y.get();
+        HEADER_LEVEL_Y = config.headerMeta2Y.get();
+
+        CONTENT_X = config.contentX.get();
+        CONTENT_Y = config.contentY.get();
+        CONTENT_WIDTH = config.contentWidth.get();
+        CONTENT_HEIGHT = config.contentHeight.get();
+
+        SCROLLBAR_WIDTH = config.scrollbarWidth.get();
+
+        VIEWPORT_X = CONTENT_X + PANEL_FILL_INSET;
+        VIEWPORT_Y = CONTENT_Y + PANEL_FILL_INSET;
+        VIEWPORT_WIDTH = CONTENT_WIDTH - 2 * PANEL_FILL_INSET;
+        VIEWPORT_HEIGHT = CONTENT_HEIGHT - 2 * PANEL_FILL_INSET;
+
+        TEXT_LEFT_PAD = config.scrollTextPad.get();
+        TEXT_WIDTH = config.wrapWidth.get();
         LINE_HEIGHT = config.lineHeight.get();
-        LINE_SPACING = config.lineSpacing.get();
-        INDENT = config.indent.get();
-        TITLE_HEIGHT = config.titleHeight.get();
-        SECTION_SPACING = config.sectionSpacing.get();
-        TEXT_MAX_WIDTH = config.textMaxWidth.get();
+        SECTION_GAP = config.sectionGap.get();
+        CONTENT_BOTTOM_PADDING = config.bottomPadding.get();
 
-        // 滚动区域
-        SCROLL_AREA_X = config.scrollAreaX.get();
-        SCROLL_AREA_Y = config.scrollAreaY.get();
-        SCROLL_AREA_WIDTH = config.scrollAreaWidth.get();
-        SCROLL_AREA_HEIGHT = config.scrollAreaHeight.get();
+        TRAITS_TEXT_LEFT = config.textInset.get();
+        TRAITS_SECTION_TITLE_Y = CONTENT_Y + 4;
+        TRAITS_DESCRIPTION_Y = TRAITS_SECTION_TITLE_Y + 12;
 
-        // 槽位布局
-        MATERIAL_AREA_START_X = config.materialAreaStartX.get();
-        MATERIAL_AREA_START_Y = config.materialAreaStartY.get();
-        SLOT_SIZE = config.slotSize.get();
-        SLOTS_PER_ROW = config.slotsPerRow.get();
+        SCROLLBAR_ARROW_HEIGHT = config.arrowHeight.get();
+        SCROLLBAR_MIN_MARKER = config.minMarker.get();
+        WHEEL_SCROLL_STEP = config.wheelStep.get().floatValue();
+        ARROW_SCROLL_STEP = config.arrowStep.get().floatValue();
 
-        // 行数限制配置
-        MAX_MATERIAL_ROWS = config.maxMaterialRows.get();
-        FIXED_MAX_ROWS = config.fixedMaxRows.get();
-        ENABLE_DYNAMIC_ROW_CALCULATION = config.enableDynamicRowCalculation.get();
+        PAGE_BACKGROUND = parseColor(config.colorPageBackground.get(), PAGE_BACKGROUND);
+        PANEL_BORDER_DARK = parseColor(config.colorPanelBorderDark.get(), PANEL_BORDER_DARK);
+        PANEL_BORDER_LIGHT = parseColor(config.colorPanelBorderLight.get(), PANEL_BORDER_LIGHT);
+        PANEL_FILL = parseColor(config.colorPanelFill.get(), PANEL_FILL);
+        COLOR_TITLE = parseColor(config.colorTitle.get(), COLOR_TITLE);
+        COLOR_META_LABEL = parseColor(config.colorMetaLabel.get(), COLOR_META_LABEL);
+        COLOR_META_VALUE = parseColor(config.colorMetaValue.get(), COLOR_META_VALUE);
+        COLOR_SECTION = parseColor(config.colorSection.get(), COLOR_SECTION);
+        COLOR_LABEL = parseColor(config.colorLabel.get(), COLOR_LABEL);
+        COLOR_VALUE = parseColor(config.colorValue.get(), COLOR_VALUE);
+        COLOR_BULLET = parseColor(config.colorBullet.get(), COLOR_BULLET);
+        COLOR_POSITIVE = parseColor(config.colorPositive.get(), COLOR_POSITIVE);
+        COLOR_NEGATIVE = parseColor(config.colorNegative.get(), COLOR_NEGATIVE);
+        COLOR_EMPTY = parseColor(config.colorEmpty.get(), COLOR_EMPTY);
 
-        // 文本限制
-        MAX_PARTS_PER_LINE = config.maxPartsPerLine.get();
-        MAX_TRAIT_LINE_WIDTH = config.maxTraitLineWidth.get();
-        TOOLTIP_WIDTH = config.tooltipWidth.get();
+        LOGGER.debug("JEI layout initialised: page {}x{}", CATEGORY_WIDTH, CATEGORY_HEIGHT);
+    }
 
-        // 颜色配置
-        TEXT_COLOR_GRAY = parseColor(config.textColorGray.get(), 0xFF888888);
-        TEXT_COLOR_PURPLE = parseColor(config.textColorPurple.get(), 0xFFAA00AA);
-        TEXT_COLOR_BLACK = parseColor(config.textColorBlack.get(), 0xFF000000);
-        TEXT_COLOR_DARK_GRAY = parseColor(config.textColorDarkGray.get(), 0xFF555555);
-        COLOR_LABEL = config.textColorLabel.get();
-        COLOR_VALUE = config.textColorValue.get();
-        COLOR_TITLE = config.textColorTitle.get();
-        COLOR_SUBTITLE = config.textColorSubtitle.get();
-        COLOR_PROP_NAME = config.textColorPropName.get();
+    private static int parseColor(String colorStr, int defaultValue) {
+        try {
+            String value = colorStr.trim();
+            if (value.startsWith("0x") || value.startsWith("0X")) {
+                return Integer.parseUnsignedInt(value.substring(2), 16);
+            } else if (value.startsWith("#")) {
+                int rgb = Integer.parseUnsignedInt(value.substring(1), 16);
+                return 0xFF000000 | rgb;
+            } else {
+                return Integer.parseUnsignedInt(value, 16);
+            }
+        } catch (Exception e) {
+            LOGGER.error("Failed to parse color: {}, using default: {}", colorStr, defaultValue);
+            return defaultValue;
+        }
     }
 }
