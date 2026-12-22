@@ -195,8 +195,8 @@ dependencies {
     // JEI 19.76+ moved its config API into the standalone MezzConfig mod, and the
     // ingredient-list internals are only present in the full jar, so compile against
     // the full JEI jar packaged in libs/.
-    compileOnly files('libs/jei-1.21.1-neoforge-19.76.1.484.jar')
-    runtimeOnly files('libs/jei-1.21.1-neoforge-19.76.1.484.jar')
+    compileOnly files('libs/jei.jar')
+    runtimeOnly files('libs/jei.jar')
     runtimeOnly files('libs/mezz_config-1.21.1-neoforge-0.7.1-standalone.jar')
 }
 

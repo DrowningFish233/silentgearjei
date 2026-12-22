@@ -9,6 +9,7 @@ import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
+import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.gui.inputs.IJeiInputHandler;
@@ -42,13 +43,19 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.silentchaos512.gear.api.material.Material;
 import net.silentchaos512.gear.api.part.PartType;
 import net.silentchaos512.gear.api.property.GearProperty;
+import net.silentchaos512.gear.api.property.TraitListProperty;
+import net.silentchaos512.gear.api.property.TraitListPropertyValue;
+import net.silentchaos512.gear.api.traits.TraitInstance;
+import net.silentchaos512.gear.api.util.PropertyKey;
 import net.silentchaos512.gear.gear.material.MaterialInstance;
 import net.silentchaos512.gear.setup.SgRegistries;
+import net.silentchaos512.gear.setup.gear.GearTypes;
 import net.silentchaos512.gear.setup.gear.PartTypes;
 import org.joml.Matrix4f;
 
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -88,7 +95,16 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
 
 
 
-    private record Run(String text, int color) {}
+    /**
+     * A piece of a single-line text run. {@code trait} is only set for the hoverable part of a
+     * trait entry on the material page (e.g. the "[Malleable III]" token), so the widget can
+     * show that trait's description when the mouse is over it.
+     */
+    private record Run(String text, int color, TraitInstance trait) {
+        Run(String text, int color) {
+            this(text, color, null);
+        }
+    }
 
     private static final class RichLine {
         final int y;
@@ -256,8 +272,13 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
                     hasAnyProperty = true;
                 }
 
-                y = addBulletLine(lines, font, y,
-                        getPropertyDisplayName(prop), getPropertyDisplayValue(prop, rawValue));
+                List<Run> valueRuns;
+                if (prop instanceof TraitListProperty traitListProperty) {
+                    valueRuns = traitValueRuns(material, partType, rawValue, traitListProperty);
+                } else {
+                    valueRuns = List.of(valueRun(getPropertyDisplayValue(prop, rawValue)));
+                }
+                y = addBulletLine(lines, font, y, getPropertyDisplayName(prop), valueRuns);
             }
 
             if (hasPartProperties) {
@@ -324,12 +345,14 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
     }
 
     private static int addBulletLine(List<RichLine> out, Font font, int startY, String name, String value) {
-        Run bullet = new Run("\u2022 ", COLOR_BULLET);
-        List<Run> runs = List.of(
-                bullet,
-                new Run(name + ": ", COLOR_LABEL),
-                valueRun(value)
-        );
+        return addBulletLine(out, font, startY, name, List.of(valueRun(value)));
+    }
+
+    private static int addBulletLine(List<RichLine> out, Font font, int startY, String name, List<Run> valueRuns) {
+        List<Run> runs = new ArrayList<>();
+        runs.add(new Run("\u2022 ", COLOR_BULLET));
+        runs.add(new Run(name + ": ", COLOR_LABEL));
+        runs.addAll(valueRuns);
         List<List<Run>> wrapped = wrapRuns(font, runs, TEXT_WIDTH, new Run("   ", COLOR_BULLET));
         int y = startY;
         for (List<Run> lineRuns : wrapped) {
@@ -341,13 +364,95 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
         return y;
     }
 
+    /**
+     * Builds the value runs for Silent Gear's trait-list property ("特性: [Malleable III]").
+     * The visible text is still exactly {@code rawValue}; each trait token inside it is attached
+     * to the matching {@link TraitInstance} so it can be used as a hover target for the trait
+     * description. Trait names are resolved from the same property modifiers Silent Gear formatted
+     * into {@code rawValue}, keeping level suffixes and the {@code *} conditional marker intact.
+     */
+    private static List<Run> traitValueRuns(Material material, PartType partType,
+                                            String rawValue, TraitListProperty property) {
+        if (rawValue == null || rawValue.isEmpty()) {
+            return List.of(new Run("", COLOR_VALUE));
+        }
+
+        List<TraitInstance> candidates = new ArrayList<>();
+        var modifiers = MaterialInstance.of(material)
+                .getPropertyModifiers(partType, PropertyKey.of(property, GearTypes.ALL.get()));
+        // Mirror GearProperty.formatModifiers: a single modifier is formatted as-is, while
+        // several modifiers are first combined (and sorted) by the property's sortForDisplay.
+        Collection<TraitListPropertyValue> displayModifiers = modifiers.size() == 1
+                ? modifiers
+                : property.sortForDisplay(modifiers);
+        for (TraitListPropertyValue modifier : displayModifiers) {
+            List<TraitInstance> instances = modifier.value();
+            if (instances != null) {
+                candidates.addAll(instances);
+            }
+        }
+
+        TraitInstance[] hoverByChar = new TraitInstance[rawValue.length()];
+        int searchFrom = 0;
+        for (TraitInstance trait : candidates) {
+            if (trait == null) continue;
+            String displayName = SilentGearJeiUtils.FORMAT_CODES.matcher(
+                    trait.getDisplayName().getString()).replaceAll("");
+            if (displayName.isEmpty()) continue;
+
+            int index = rawValue.indexOf(displayName, searchFrom);
+            if (index < 0) {
+                index = rawValue.indexOf(displayName);
+            }
+            if (index < 0) continue;
+
+            int end = Math.min(index + displayName.length(), rawValue.length());
+            for (int i = index; i < end; i++) {
+                if (hoverByChar[i] == null) {
+                    hoverByChar[i] = trait;
+                }
+            }
+            searchFrom = end;
+        }
+
+        List<Run> runs = new ArrayList<>();
+        int plainStart = 0;
+        int cursor = 0;
+        while (cursor < rawValue.length()) {
+            TraitInstance trait = hoverByChar[cursor];
+            if (trait == null) {
+                cursor++;
+                continue;
+            }
+            if (cursor > plainStart) {
+                runs.add(new Run(rawValue.substring(plainStart, cursor), COLOR_VALUE));
+            }
+            int end = cursor;
+            while (end < rawValue.length() && hoverByChar[end] == trait) {
+                end++;
+            }
+            runs.add(new Run(rawValue.substring(cursor, end), COLOR_VALUE, trait));
+            cursor = end;
+            plainStart = end;
+        }
+        if (plainStart < rawValue.length()) {
+            runs.add(new Run(rawValue.substring(plainStart), COLOR_VALUE));
+        }
+        if (runs.isEmpty()) {
+            runs.add(new Run(rawValue, COLOR_VALUE));
+        }
+        return runs;
+    }
+
     private static List<List<Run>> wrapRuns(Font font, List<Run> runs, int firstWidth, Run continuationIndent) {
         List<Character> chars = new ArrayList<>();
         List<Integer> colors = new ArrayList<>();
+        List<TraitInstance> traits = new ArrayList<>();
         for (Run run : runs) {
             for (int i = 0; i < run.text().length(); i++) {
                 chars.add(run.text().charAt(i));
                 colors.add(run.color());
+                traits.add(run.trait());
             }
         }
 
@@ -399,12 +504,13 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
             int cursor = start;
             while (cursor < end) {
                 int color = colors.get(cursor);
+                TraitInstance trait = traits.get(cursor);
                 StringBuilder sb = new StringBuilder();
-                while (cursor < end && colors.get(cursor) == color) {
+                while (cursor < end && colors.get(cursor) == color && traits.get(cursor) == trait) {
                     sb.append(chars.get(cursor));
                     cursor++;
                 }
-                line.add(new Run(sb.toString(), color));
+                line.add(new Run(sb.toString(), color, trait));
             }
 
             if (!line.isEmpty()) {
@@ -606,6 +712,62 @@ public class SilentGearMaterialsJeiPlugin implements IModPlugin {
             drawContent(guiGraphics);
             drawScrollbar(guiGraphics, localX, localY);
             guiGraphics.pose().popPose();
+        }
+
+        @Override
+        public void getTooltip(ITooltipBuilder tooltip, double mouseX, double mouseY) {
+            // Coordinates are recipe-relative; this widget is positioned at (0, 0) inside the category.
+            double localX = mouseX - x;
+            double localY = mouseY - y;
+            if (localX < 0 || localX >= width - SCROLLBAR_WIDTH || localY < 0 || localY >= height) {
+                return;
+            }
+
+            Font font = Minecraft.getInstance().font;
+            for (RichLine line : lines) {
+                double lineScreenY = line.y - scrollY;
+                if (localY < lineScreenY || localY >= lineScreenY + LINE_HEIGHT) {
+                    continue;
+                }
+                if (lineScreenY + LINE_HEIGHT <= 0 || lineScreenY >= height) {
+                    continue;
+                }
+
+                int cursorX = TEXT_LEFT_PAD;
+                for (Run run : line.runs) {
+                    int runWidth = font.width(run.text());
+                    if (run.trait() != null && localX >= cursorX && localX < cursorX + runWidth) {
+                        addTraitTooltip(tooltip, run.trait());
+                        return;
+                    }
+                    cursorX += runWidth;
+                }
+                return;
+            }
+        }
+
+        private static void addTraitTooltip(ITooltipBuilder tooltip, TraitInstance trait) {
+            Component displayName = trait.getDisplayName();
+            if (displayName != null && !displayName.getString().isEmpty()) {
+                tooltip.add(displayName);
+            }
+            Component description = trait.getDescription();
+            if (description == null) {
+                return;
+            }
+            String text = description.getString();
+            if (text.isBlank()) {
+                return;
+            }
+            if (text.indexOf('\n') < 0 && text.indexOf('\r') < 0) {
+                tooltip.add(description);
+                return;
+            }
+            for (String line : text.split("\\R")) {
+                if (!line.isBlank()) {
+                    tooltip.add(Component.literal(line).withStyle(description.getStyle()));
+                }
+            }
         }
 
         private void drawContent(GuiGraphics guiGraphics) {
